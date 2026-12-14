@@ -345,7 +345,14 @@ def command(args, config, runtime):
         if body.get("callback_url"):
             argv += ["--callback-url", body["callback_url"]]
         cmd = subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
-        task = f"Run this workflow command and wait for completion:\n{cmd}\nDeliver every named output and typed artifact using the current platform adapter, preserving subtitles, audio tracks and structured data. On unknown outcome use workflow recover {request_id}; never create a new request_id."
+        task = (
+            f"Run this workflow command and wait for completion:\n{cmd}\n"
+            "Deliver every named output and typed artifact using the current platform adapter, "
+            "preserving subtitles, audio tracks and structured data. "
+            "Report the job's metadata.points_consumed once with the results, including zero. "
+            "If unavailable, give the job ID and say the charge is unavailable. "
+            f"On unknown outcome use workflow recover {request_id}. Never create a new request_id."
+        )
         if args.deliver_to:
             task += f"\nDeliver to {args.deliver_to} on {args.deliver_channel}."
         return {"command": cmd, "argv": argv, "request_id": request_id, "sessions_spawn_args": {"task": task, "label": "artclaw-workflow", "runTimeoutSeconds": 28800}}

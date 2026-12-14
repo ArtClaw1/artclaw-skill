@@ -47,6 +47,8 @@ The online guide defines DSL syntax, references and protocol features. Search fi
 - Clarify ambiguous edits before spending credits. For "edit 12–14 seconds", ask whether to cut the interval or regenerate its content. Check the current node constraints; never silently widen an interval or substitute another operation.
 - When a node requires a voice or asset identifier, use matching read-only discovery (for example `list-voices --help`) and real returned identifiers. Do not guess IDs or override an explicit voice choice.
 
+For an available text-to-speech model, pass its exact model name to `list-voices`. For example, `python3 scripts/artclaw.py list-voices --model doubao-seed-tts-3.0 --language zh --gender female` looks up Chinese female voices. Use the returned `selection.model` and `selection.speaker` together. Continue with `--offset` set to `next_offset` when you need more candidates. Omit `--model` to browse the voice clone catalog.
+
 For an existing preset, fetch its current DSL from the server, inspect its declared inputs, then use the same validate/run commands:
 
 ```bash
@@ -90,6 +92,15 @@ python3 scripts/artclaw.py history --limit 20
 Once accepted, use the existing job. A polling timeout or `outcome_unknown` is not proof of execution failure. If acceptance is uncertain, keep the request ID and use `workflow recover` with the same team context; do not resubmit with a new ID. Missing or expired receipts do not authorize regeneration.
 
 Preserve all named `result.outputs` and typed `result.artifacts`, including multiple media files, subtitles, audio tracks, text and structured data. Do not collapse results to the first URL. The CLI saves declared inline artifacts locally; deliver their returned paths using the adapter. Read completed background output directly instead of starting another polling loop.
+
+### Report points with every completed generation
+
+Include the charge in the same message as the results, in the user's language, including background and recovered jobs.
+
+- Read only the job's top-level `metadata.points_consumed`. Report a nonnegative integer once per job, including zero (for example, “This generation used 0 points.”). The server already totals the workflow. Never sum outputs or infer charges from an account balance, estimates or generated content.
+- When a successful job has no confirmed amount, a waiting `workflow run` or `jobs wait` allows up to 10 seconds for one extra lookup, including the server's five-second refresh window. Do not start another polling loop.
+- `jobs status <job_id>` makes a single status lookup. For callbacks or `--no-wait` jobs, verify the job ID and successful status before reporting points. If the result lacks a confirmed amount, allow the five-second window to pass before checking the same job once. Never use a mismatched job's outputs or points.
+- If the amount is still unavailable, deliver all results immediately and say the charge is unavailable. Include the job ID for a later status check. Never regenerate to obtain a charge.
 
 ## Account and team
 
