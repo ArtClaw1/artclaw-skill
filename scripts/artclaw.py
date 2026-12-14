@@ -12,6 +12,8 @@ import json
 
 
 import os
+import queue
+import threading
 
 
 import sys
@@ -91,7 +93,12 @@ MAX_RETRIES = 2
 POLL_PROFILES = {"workflow": {"interval": 30, "timeout": 28800, "backoff": 1.2, "max_interval": 60}}
 
 
-TERMINAL_STATUSES = frozenset({"success", "failed", "canceled", "expired"})
+TERMINAL_STATUSES = frozenset({"success", "failed", "cancel", "canceled", "expired"})
+JOB_STATUSES = TERMINAL_STATUSES | {"pending", "running", "upload", "watermarking"}
+
+# Both the workflow and job endpoints throttle settlement refreshes for five seconds.
+POINTS_REFRESH_DELAY = 5.1
+POINTS_REFRESH_BUDGET = 10.0
 
 
 LOCAL_MEDIA_TYPES = {
@@ -412,31 +419,49 @@ def _request_with_retry(
     raise last_err or ArtClawApiError("Unknown error after retries")
 
 
-def _settled_points(job: dict) -> Optional[int]:
+def _validated_job(job: dict, job_id: str) -> dict:
+    """Check the response before saving, materializing or reporting any output."""
+    if not isinstance(job, dict) or not job_id or job.get("job_id") != job_id:
+        raise ArtClawApiError("Job response does not match the requested ID.", code="invalid_job_response")
+    status = job.get("status")
+    if not isinstance(status, str) or status not in JOB_STATUSES:
+        raise ArtClawApiError("Invalid job status.", code="invalid_job_response")
     metadata = job.get("metadata")
-    points = metadata.get("points_consumed") if isinstance(metadata, dict) else None
-    return points if type(points) is int and 0 <= points < 2**53 else None
+    if not isinstance(metadata, dict):
+        job.pop("metadata", None)
+    else:
+        points = metadata.get("points_consumed")
+        if status != "success" or type(points) is not int or not 0 <= points < 2**53:
+            metadata.pop("points_consumed", None)
+    return job
 
 
-def _refresh_points(job: dict, job_id: str, url: str, api_key: str) -> None:
-    """A late settlement may add a charge, but must never replace the completed outputs."""
-    if job.get("job_id") != job_id or _settled_points(job) is not None:
+def _refresh_points(job: dict, config: dict, job_id: str) -> None:
+    """Bound the entire optional lookup, including the throttle delay and slow response bodies."""
+    if "points_consumed" in job.get("metadata", {}):
         return
-    if isinstance(job.get("metadata"), dict):
-        job["metadata"].pop("points_consumed", None)
+    deadline = time.monotonic() + POINTS_REFRESH_BUDGET
+    amounts = queue.Queue(maxsize=1)
+
+    def read_amount():
+        try:
+            time.sleep(POINTS_REFRESH_DELAY)
+            if time.monotonic() >= deadline:
+                return
+            latest = api_job_status(config, job_id, max_retries=0, connect_timeout=2, read_timeout=5)
+            amounts.put(latest.get("metadata", {}).get("points_consumed"))
+        except (ArtClawApiError, ValueError):
+            amounts.put(None)
+
+    # A requests read timeout only bounds inactivity. A late worker cannot mutate
+    # the completed job, write history or keep this CLI process alive.
     try:
-        latest = _request_with_retry(
-            "GET", url, api_key=api_key, max_retries=0, connect_timeout=2, read_timeout=5,
-        )
-    except (ArtClawApiError, ValueError):
+        threading.Thread(target=read_amount, daemon=True).start()
+        points = amounts.get(timeout=max(0, deadline - time.monotonic()))
+    except (queue.Empty, RuntimeError):
         return
-    if not isinstance(latest, dict) or latest.get("job_id") != job_id or latest.get("status") != "success":
-        return
-    points = _settled_points(latest)
-    if points is not None:
-        if not isinstance(job.get("metadata"), dict):
-            job["metadata"] = {}
-        job["metadata"]["points_consumed"] = points
+    if points is not None and time.monotonic() < deadline:
+        job.setdefault("metadata", {})["points_consumed"] = points
 
 
 def _poll_until(
@@ -463,8 +488,6 @@ def _poll_until(
     backoff = profile["backoff"]
     max_interval = profile["max_interval"]
 
-    job_url = f"{config['baseUrl']}/jobs/{job_id}"
-    api_key = config["apiKey"]
     start = time.time()
     attempt = 0
     last_status = ""
@@ -480,9 +503,7 @@ def _poll_until(
             )
 
         try:
-            result = _request_with_retry(
-                "GET", job_url, api_key=api_key,
-            )
+            result = api_job_status(config, job_id)
         except ArtClawApiError as e:
             if e.is_retryable():
                 _log(f"Poll {job_type}: transient error attempt {attempt}: {e}")
@@ -503,7 +524,7 @@ def _poll_until(
                  f"status={status} elapsed={elapsed:.0f}s")
 
         if status == "success":
-            _refresh_points(result, job_id, job_url, api_key)
+            _refresh_points(result, config, job_id)
             return result
 
         if status in TERMINAL_STATUSES:
@@ -520,12 +541,12 @@ def api_list_voices(config: dict, params: dict, *, dry_run: bool = False) -> dic
     )
 
 
-def api_job_status(config: dict, job_id: str, *,
-                   dry_run: bool = False) -> dict:
-    return _request_with_retry(
+def api_job_status(config: dict, job_id: str, *, dry_run: bool = False, **options) -> dict:
+    job = _request_with_retry(
         "GET", f"{config['baseUrl']}/jobs/{job_id}",
-        api_key=config["apiKey"], dry_run=dry_run,
+        api_key=config["apiKey"], dry_run=dry_run, **options,
     )
+    return job if dry_run else _validated_job(job, job_id)
 
 
 def api_list_jobs(config: dict, *, status: str = None, job_type: str = None,

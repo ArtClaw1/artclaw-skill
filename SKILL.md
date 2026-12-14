@@ -98,7 +98,8 @@ Preserve all named `result.outputs` and typed `result.artifacts`, including mult
 Include the charge in the same message as the results, in the user's language, including background and recovered jobs.
 
 - Read only the job's top-level `metadata.points_consumed`. Report a nonnegative integer once per job, including zero (for example, “This generation used 0 points.”). The server already totals the workflow. Never sum outputs or infer charges from an account balance, estimates or generated content.
-- A completed `workflow run` or `jobs wait` already checks once for a missing amount. For a result received directly by callback or via `--no-wait`, use `jobs status <job_id>` to check the existing job.
+- When a successful job has no confirmed amount, a waiting `workflow run` or `jobs wait` allows up to 10 seconds for one extra lookup, including the server's five-second refresh window. Do not start another polling loop.
+- `jobs status <job_id>` makes a single status lookup. For callbacks or `--no-wait` jobs, verify the job ID and successful status before reporting points. If the result lacks a confirmed amount, allow the five-second window to pass before checking the same job once. Never use a mismatched job's outputs or points.
 - If the amount is still unavailable, deliver all results immediately and say the charge is unavailable. Include the job ID for a later status check. Never regenerate to obtain a charge.
 
 ## Account and team
