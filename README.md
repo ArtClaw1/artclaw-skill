@@ -32,6 +32,12 @@ Results preserve named outputs and typed artifacts, including multiple files and
 
 Team selection uses `--team-id`, then `ARTCLAW_TEAM_ID`, then persisted `teamId`; an authentication-bound team takes precedence on the server.
 
+## Version 2.1.0
+
+Use `list-voices --model <model>` to find official text-to-speech voices for a discovered model. Use each returned model and speaker together.
+
+The agent reports the settled points with each completed generation. A multi-step workflow has one total in `metadata.points_consumed`. If the charge is unavailable, keep the result and check the same job later with `jobs status <job_id>`.
+
 ## Maintenance
 
 Ordinary updates to registered executable nodes, models and parameters are discovered online without synchronizing a business catalog into this Skill. Protocol and platform-adapter changes can still require a release.

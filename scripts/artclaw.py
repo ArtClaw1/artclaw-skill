@@ -319,7 +319,7 @@ def _parse_error_response(resp: requests.Response) -> ArtClawApiError:
             code=str(body.get("code", "")),
             detail=body.get("details", body.get("data")),
         )
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, AttributeError):
         return ArtClawApiError(
             message=f"HTTP {resp.status_code}: {resp.text[:500]}",
             status_code=resp.status_code,
@@ -412,6 +412,33 @@ def _request_with_retry(
     raise last_err or ArtClawApiError("Unknown error after retries")
 
 
+def _settled_points(job: dict) -> Optional[int]:
+    metadata = job.get("metadata")
+    points = metadata.get("points_consumed") if isinstance(metadata, dict) else None
+    return points if type(points) is int and 0 <= points < 2**53 else None
+
+
+def _refresh_points(job: dict, job_id: str, url: str, api_key: str) -> None:
+    """A late settlement may add a charge, but must never replace the completed outputs."""
+    if job.get("job_id") != job_id or _settled_points(job) is not None:
+        return
+    if isinstance(job.get("metadata"), dict):
+        job["metadata"].pop("points_consumed", None)
+    try:
+        latest = _request_with_retry(
+            "GET", url, api_key=api_key, max_retries=0, connect_timeout=2, read_timeout=5,
+        )
+    except (ArtClawApiError, ValueError):
+        return
+    if not isinstance(latest, dict) or latest.get("job_id") != job_id or latest.get("status") != "success":
+        return
+    points = _settled_points(latest)
+    if points is not None:
+        if not isinstance(job.get("metadata"), dict):
+            job["metadata"] = {}
+        job["metadata"]["points_consumed"] = points
+
+
 def _poll_until(
     config: dict,
     job_id: str,
@@ -436,7 +463,7 @@ def _poll_until(
     backoff = profile["backoff"]
     max_interval = profile["max_interval"]
 
-    base_url = config["baseUrl"]
+    job_url = f"{config['baseUrl']}/jobs/{job_id}"
     api_key = config["apiKey"]
     start = time.time()
     attempt = 0
@@ -454,8 +481,7 @@ def _poll_until(
 
         try:
             result = _request_with_retry(
-                "GET", f"{base_url}/jobs/{job_id}",
-                api_key=api_key,
+                "GET", job_url, api_key=api_key,
             )
         except ArtClawApiError as e:
             if e.is_retryable():
@@ -477,6 +503,7 @@ def _poll_until(
                  f"status={status} elapsed={elapsed:.0f}s")
 
         if status == "success":
+            _refresh_points(result, job_id, job_url, api_key)
             return result
 
         if status in TERMINAL_STATUSES:
@@ -620,7 +647,11 @@ def cmd_list_voices(args, config: dict):
     _check_api_key(config, allow_dry_run=dry_run)
     if not 1 <= args.limit <= 5 or args.offset < 0:
         raise ValueError("list-voices requires limit 1–5 and offset >= 0")
-    params = _collect_optional_args(args, ["source", "engine", "language", "gender", "scene", "q", "id", "offset", "limit"])
+    if args.model is not None and args.catalog_version:
+        raise ValueError("--catalog-version applies to the voice clone catalog; use --offset for TTS model pages")
+    params = _collect_optional_args(
+        args, ["source", "engine", "language", "gender", "scene", "q", "id", "offset", "limit", "model"]
+    )
     result = api_list_voices(config, params, dry_run=dry_run)
     if not dry_run and args.catalog_version and result.get("catalog_version") != args.catalog_version:
         raise ValueError("voice catalog changed; discard this page and old numbered choices, query again with offset 0")
@@ -925,14 +956,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("list-voices", help="Browse official and Volcengine voices (read-only, no audio playback)")
     p.add_argument("--source", choices=["all", "official", "volcengine"], default="all")
     p.add_argument("--engine", choices=["seed-audio", "indextts"], default="seed-audio")
-    p.add_argument("--language", help="Language code, e.g. zh, en, es; unlabelled voices remain last")
+    p.add_argument("--model", help="Browse an official TTS model, such as bytedance-tts or doubao-seed-tts-3.0")
+    p.add_argument("--language", help="Language code, e.g. zh, en, es; TTS models match their catalog codes")
     p.add_argument("--gender", choices=["male", "female", "neutral"])
     p.add_argument("--scene", help="Scene/tag substring in the source metadata")
     p.add_argument("--q", help="Search name, ID, style, description and tags")
     p.add_argument("--id", help="Exact source-prefixed ID from a previous catalog response")
     p.add_argument("--offset", type=int, default=0)
     p.add_argument("--limit", type=int, default=3, help="Page size 1–5 (default 3)")
-    p.add_argument("--catalog-version", help="Reject a changed catalog when continuing the same filtered search")
+    p.add_argument("--catalog-version", help="Reject a changed voice clone catalog when continuing a search")
     _add_dry_run(p)
 
     # --- list-jobs ---

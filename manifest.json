@@ -1,6 +1,6 @@
 {
   "name": "artclaw-creative-suite",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "displayName": "ARTCLAW AI Creative Suite",
   "description": "Discover current ARTCLAW nodes and execute single-step or multi-step DSL workflows through a stable CLI.",
   "author": {
