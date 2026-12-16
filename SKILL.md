@@ -26,7 +26,7 @@ Use `scripts/artclaw.py` for discovery, validation, workflow execution and job t
 ## Startup
 
 1. Read the adapter for the current platform: [OpenClaw](docs/adapters/openclaw.md), [Claude Code](docs/adapters/claude-code.md), [Hermes](docs/adapters/hermes.md), or [other platforms](docs/adapters/others.md). Follow only that adapter's background execution and delivery rules.
-2. Run `python3 scripts/artclaw.py verify-key` before authenticated operations. For a missing or invalid key, guide the user to [ARTCLAW settings](https://artclaw.com/settings) and `config-init --api-key "vk_..."`. Never print a real key in the conversation.
+2. Run `python3 scripts/artclaw.py verify-key` before authenticated operations. For a missing or invalid key, guide the user to [ARTCLAW settings](https://artclaw.com/settings) and `config-init --api-key "vk_..."`. Never print a real key in the conversation. Handle any `skill_update` in the response as described under **Client updates** before continuing.
 3. Discover the current server contract before authoring a workflow. Use absolute CLI, DSL and local media paths when the working directory or background worker may differ.
 
 ## Discover and compose
@@ -48,6 +48,8 @@ The online guide defines DSL syntax, references and protocol features. Search fi
 - When a node requires a voice or asset identifier, use matching read-only discovery (for example `list-voices --help`) and real returned identifiers. Do not guess IDs or override an explicit voice choice.
 
 For an available text-to-speech model, pass its exact model name to `list-voices`. For example, `python3 scripts/artclaw.py list-voices --model doubao-seed-tts-3.0 --language zh --gender female` looks up Chinese female voices. Use the returned `selection.model` and `selection.speaker` together. Continue with `--offset` set to `next_offset` when you need more candidates. Omit `--model` to browse the voice clone catalog.
+
+For Seed Audio 1.5, first search and describe the live voice cloning, audio tracks or AI dubbing node. Select the requested engine explicitly. Use `list-voices --engine seed-audio-1.5` to look up a voice if needed. Map the returned speaker ID or reference URL to the described workflow fields. Preserve ordered audio connections and distinguish preset and uploaded references. For video dubbing, ask for the target language if missing and distinguish automatic translation from a supplied target SRT. For separation return every track, even if two have the same type. Declare all requested media and subtitle outputs using the discovered types. Never silently downgrade an unavailable engine.
 
 For an existing preset, fetch its current DSL from the server, inspect its declared inputs, then use the same validate/run commands:
 
@@ -110,4 +112,8 @@ Team selection is `--team-id` > `ARTCLAW_TEAM_ID` > persisted `teamId`. A team b
 
 ## Client updates
 
-Ordinary node, model and parameter updates are discovered online without a Skill release. New protocol features or unsupported client-side media types may still require a client upgrade. Do not automatically self-update because search returns no matching capability. `self-update --dry-run` previews a client update; use `self-update` when the user requests it.
+Successful `verify-key` checks the public Skill release at most once every 24 hours per installation. It installs newer stable versions within the same major automatically. Set `ARTCLAW_AUTO_UPDATE=0` to disable automatic checks and installation.
+
+- If `skill_update.status` is `updated`, reload this SKILL.md and the selected adapter before continuing. Briefly mention the new version to the user. Do not repeat authentication or resubmit a job.
+- For `major_available`, mention the current and latest versions and offer the upgrade once, without delaying the task. For `local_changes`, explain that automatic installation skipped locally modified files. Preserve those edits unless the user explicitly approves overwriting them.
+- `check-update` checks immediately without installing. `self-update --dry-run` previews file changes. Run `self-update` only on explicit request, then reload the instructions. Ordinary node, model and parameter updates are discovered online. A missing search result is never a reason to install code.

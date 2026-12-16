@@ -10,7 +10,7 @@ Get your key: https://artclaw.com/settings
 """
 
 SKILL_NAME = "artclaw-creative-suite"
-SKILL_VERSION = "2.1.0"
+SKILL_VERSION = "2.2.0"
 API_BASE_URL = "https://artclaw.com/api/v1"
 
 API_CONFIG = {

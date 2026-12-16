@@ -68,19 +68,6 @@ TOPUP_URL = "https://artclaw.com/settings"
 GET_KEY_URL = "https://artclaw.com/settings"
 
 
-GITHUB_REPO_URL = "https://github.com/ArtClaw1/artclaw-skill"
-
-
-GITHUB_RAW_SCRIPT_URL = (
-    "https://raw.githubusercontent.com/ArtClaw1/artclaw-skill/main/scripts/artclaw.py"
-)
-
-
-GITHUB_ARCHIVE_URL = (
-    "https://github.com/ArtClaw1/artclaw-skill/archive/refs/heads/main.zip"
-)
-
-
 CONNECT_TIMEOUT = 15
 
 
@@ -720,8 +707,17 @@ def cmd_verify_key(args, config: dict):
         print(json.dumps({"error": "No API key provided or configured"}),
               file=sys.stderr)
         sys.exit(1)
-    result = api_verify_key(config, key,
-                            dry_run=getattr(args, "dry_run", False))
+    dry_run = getattr(args, "dry_run", False)
+    result = api_verify_key(config, key, dry_run=dry_run)
+    if (not dry_run and result.get("status") == "valid"
+            and os.environ.get("ARTCLAW_AUTO_UPDATE") != "0"):
+        try:
+            import skill_update
+            update = skill_update.run(_repo_root(), STATE_DIR, automatic=True)
+            if update:
+                result["skill_update"] = update
+        except Exception as exc:  # noqa: BLE001 - An optional update must never fail authentication.
+            _log(f"Automatic Skill update skipped ({type(exc).__name__}). Use check-update to retry.")
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
@@ -771,128 +767,21 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def _apply_archive(archive_zip_bytes: bytes, repo_root: Path, *,
-                   dry_run: bool = False) -> dict:
-    """Extract a GitHub main.zip archive over repo_root.
-
-    The zip contains a single top-level directory (e.g. artclaw-skill-main/).
-    We strip that prefix and merge the contents into repo_root.
-
-    Returns a summary dict with lists of added/modified/deleted files.
-    """
-    import io
-    import zipfile
-    import shutil
-    import tempfile
-
-    with zipfile.ZipFile(io.BytesIO(archive_zip_bytes)) as zf:
-        names = zf.namelist()
-
-    # Determine the top-level prefix to strip (e.g. "artclaw-skill-main/")
-    prefix = names[0] if names[0].endswith("/") else names[0].split("/")[0] + "/"
-
-    # Collect incoming file paths (relative to repo_root) and their content
-    incoming: Dict[str, bytes] = {}
-    with zipfile.ZipFile(io.BytesIO(archive_zip_bytes)) as zf:
-        for info in zf.infolist():
-            if info.is_dir():
-                continue
-            rel = info.filename
-            if not rel.startswith(prefix):
-                continue
-            rel_path = rel[len(prefix):]  # strip top-level dir prefix
-            if not rel_path:
-                continue
-            incoming[rel_path] = zf.read(info.filename)
-
-    # Collect existing files under repo_root
-    existing: set = set()
-    for p in repo_root.rglob("*"):
-        if p.is_file():
-            existing.add(str(p.relative_to(repo_root)))
-
-    added, modified, unchanged = [], [], []
-    for rel_path, new_bytes in sorted(incoming.items()):
-        dest = repo_root / rel_path
-        if not dest.exists():
-            added.append(rel_path)
-        else:
-            try:
-                old_bytes = dest.read_bytes()
-            except IOError:
-                old_bytes = b""
-            if old_bytes != new_bytes:
-                modified.append(rel_path)
-            else:
-                unchanged.append(rel_path)
-
-    # Files in existing but not in incoming are untouched (we never delete)
-    # unless --delete is someday added.
-
-    if dry_run:
-        return {
-            "status": "dry_run",
-            "added": added,
-            "modified": modified,
-            "unchanged_count": len(unchanged),
-        }
-
-    # Write new/modified files atomically via temp file + rename
-    for rel_path in added + modified:
-        dest = repo_root / rel_path
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp_fd, tmp_path = tempfile.mkstemp(dir=dest.parent,
-                                            prefix=".artclaw_upd_")
-        try:
-            with os.fdopen(tmp_fd, "wb") as f:
-                f.write(incoming[rel_path])
-            if dest.exists():
-                shutil.copymode(str(dest), tmp_path)
-            os.replace(tmp_path, str(dest))
-        except OSError as e:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise OSError(f"Failed to write {dest}: {e}") from e
-
-    return {
-        "status": "updated",
-        "added": added,
-        "modified": modified,
-        "unchanged_count": len(unchanged),
-    }
-
-
 def cmd_self_update(args, config: dict):
-    """Update the entire artclaw-skill repo from GitHub (downloads archive ZIP)."""
-    dry_run = getattr(args, "dry_run", False)
+    """Check or explicitly install a Skill release, including major upgrades."""
+    import skill_update
+
     repo_root = _repo_root()
-
-    _log(f"Downloading archive from {GITHUB_ARCHIVE_URL} ...")
-    _log(f"Repo root: {repo_root}")
-
+    check_only = args.command == "check-update"
+    dry_run = getattr(args, "dry_run", False)
     try:
-        resp = requests.get(
-            GITHUB_ARCHIVE_URL,
-            timeout=(CONNECT_TIMEOUT, 120),
-            stream=False,
-        )
-        resp.raise_for_status()
-    except requests.RequestException as e:
-        print(json.dumps({
-            "error": f"Failed to download archive: {e}",
-            "url": GITHUB_ARCHIVE_URL,
-        }, indent=2), file=sys.stderr)
-        sys.exit(1)
+        summary = skill_update.run(repo_root, STATE_DIR, check_only=check_only, dry_run=dry_run)
+    except Exception as exc:
+        raise ValueError(f"Skill update failed: {exc}") from exc
 
-    _log(f"Downloaded {len(resp.content):,} bytes. Applying update...")
-
-    try:
-        summary = _apply_archive(resp.content, repo_root, dry_run=dry_run)
-    except OSError as e:
-        print(json.dumps({"error": str(e)}, indent=2), file=sys.stderr)
-        sys.exit(1)
+    if check_only or summary["status"] == "up_to_date":
+        print(json.dumps(summary, indent=2))
+        return
 
     if not summary["added"] and not summary["modified"]:
         summary["message"] = "Already up to date. No files changed."
@@ -908,7 +797,7 @@ def cmd_self_update(args, config: dict):
         summary["message"] = f"{action}: {', '.join(parts)}."
 
     summary["repo_root"] = str(repo_root)
-    summary["source"] = GITHUB_ARCHIVE_URL
+    summary["source"] = skill_update.ARCHIVE_URL
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 
 
@@ -976,7 +865,7 @@ def build_parser() -> argparse.ArgumentParser:
     # --- list-jobs ---
     p = sub.add_parser("list-voices", help="Browse official and Volcengine voices (read-only, no audio playback)")
     p.add_argument("--source", choices=["all", "official", "volcengine"], default="all")
-    p.add_argument("--engine", choices=["seed-audio", "indextts"], default="seed-audio")
+    p.add_argument("--engine", choices=["seed-audio", "indextts", "seed-audio-1.5"], default="seed-audio")
     p.add_argument("--model", help="Browse an official TTS model, such as bytedance-tts or doubao-seed-tts-3.0")
     p.add_argument("--language", help="Language code, e.g. zh, en, es; TTS models match their catalog codes")
     p.add_argument("--gender", choices=["male", "female", "neutral"])
@@ -1032,6 +921,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=20,
                    help="Number of records to show")
 
+    sub.add_parser("check-update", help="Check the latest Skill version without installing")
+
     # --- self-update ---
     p = sub.add_parser("self-update",
                        help="Update the entire artclaw-skill repo from GitHub")
@@ -1051,6 +942,7 @@ COMMAND_MAP = {
     "config-init": cmd_config_init,
     "last-job": cmd_last_job,
     "history": cmd_history,
+    "check-update": cmd_self_update,
     "self-update": cmd_self_update,
 }
 
