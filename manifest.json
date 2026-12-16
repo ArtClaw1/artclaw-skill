@@ -1,6 +1,6 @@
 {
   "name": "artclaw-creative-suite",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "displayName": "ARTCLAW AI Creative Suite",
   "description": "Discover current ARTCLAW nodes and execute single-step or multi-step DSL workflows through a stable CLI.",
   "author": {
@@ -108,8 +108,14 @@
           "method": "GET",
           "path": "/workflows/dsl-guide"
         },
-        "templates": { "method": "GET", "path": "/workflows/templates" },
-        "template": { "method": "GET", "path": "/workflows/templates/{name}" },
+        "templates": {
+          "method": "GET",
+          "path": "/workflows/templates"
+        },
+        "template": {
+          "method": "GET",
+          "path": "/workflows/templates/{name}"
+        },
         "validate": {
           "method": "POST",
           "path": "/workflows/validate"
@@ -153,8 +159,24 @@
     "branch": "main"
   },
   "update": {
-    "method": "tarball",
-    "url": "https://github.com/ArtClaw1/artclaw-skill/archive/refs/heads/main.tar.gz"
+    "method": "zip",
+    "url": "https://github.com/ArtClaw1/artclaw-skill/archive/refs/heads/main.zip",
+    "files": {
+      "LICENSE": "9f850de31a187a47951587819dc548c0292ebc870d43a09b2818a5745cdd8aed",
+      "README.md": "e94588aabca2f6157485856562689de44897a9b6d042e030416d1c071b0d4767",
+      "SKILL.md": "0fbd9ebd6678ffcfe9caa96b6755acb89f739df988990f7a70bdac6c7e091475",
+      "__init__.py": "3d8d8ecf05b9f86bc51d783352171b31ab34b0b187b6991d8c54a8c176d6e3f7",
+      "docs/adapters/claude-code.md": "9ba335e5d2cd20bc3a1330041963f8236b1d4dcd50f4f733ee6ebd5a56b6b93f",
+      "docs/adapters/hermes.md": "3f6fbc9cffd5689d2650e04af2e0ac1f62d214851d28e64aefc64e3c815aee99",
+      "docs/adapters/openclaw.md": "77cbe8ce13eb55e54fbd6ee5fbb07694250b78d03a0df71f9de39a41b4b705ca",
+      "docs/adapters/others.md": "88a9d1010bdc9ceed8e01cc19484cf545fec4b821e18f37b2b3d4c40a58e65b2",
+      "scripts/artclaw.py": "4482da1215ccb049e73298caf8b017469815a1ce29850a07c6deeef2fe18cfdd",
+      "scripts/feishu_send_video.py": "1827b212d7813ad1c4edb669a044c9fc17005de5ef2aa46efb2ebaae7e1d5fb9",
+      "scripts/skill_update.py": "fd7ee81fd61b18b36e4d585f83f678e27e832c61b0d231f54b73eb92c65d6cf6",
+      "scripts/telegram_send_video.py": "c3123b9de38c6c835ec7c0c18be3651dd1fa28ba8d93cecc191b4e1c0eee02bd",
+      "scripts/workflow_client.py": "dc2bae8d687ba4c871c73af867f3281612eb04848c8d46677ab71ebd79496c4f"
+    },
+    "manifestSha256": "8dc83659b79784cc2b54d4a7693972981fe7ceb3ec22d8a1b6501421d946ce6f"
   },
   "install": {
     "steps": [
