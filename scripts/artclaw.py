@@ -852,6 +852,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="artclaw",
         description="ArtClaw AI Creative Suite CLI — agent-friendly API client",
     )
+    parser.add_argument("--version", action="store_true", help="Show the installed Skill version offline")
     sub = parser.add_subparsers(dest="command", help="Available commands")
 
     import workflow_client
@@ -950,6 +951,11 @@ COMMAND_MAP = {
 def main():
     parser = build_parser()
     args = parser.parse_args()
+
+    if args.version:
+        manifest = json.loads((_repo_root() / "manifest.json").read_bytes())
+        print(json.dumps({"version": manifest["version"]}))
+        return
 
     if not args.command:
         parser.print_help()

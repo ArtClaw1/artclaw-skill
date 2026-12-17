@@ -37,6 +37,7 @@ Team selection uses `--team-id`, then `ARTCLAW_TEAM_ID`, then persisted `teamId`
 After successful authentication, `verify-key` checks the public GitHub main manifest once per 24 hours per installation. No ARTCLAW credentials are sent to GitHub. Newer stable releases within the same major install automatically after checksum verification. A major upgrade or a conflict with local edits produces one notice per version in `skill_update`. The current task can continue. Set `ARTCLAW_AUTO_UPDATE=0` to disable automatic checks and installs.
 
 ```bash
+python3 scripts/artclaw.py --version            # Show the installed version offline (since 2.3.0)
 python3 scripts/artclaw.py check-update         # Check now without installing
 python3 scripts/artclaw.py self-update --dry-run # Preview file changes
 python3 scripts/artclaw.py self-update          # Explicitly install, including major versions
